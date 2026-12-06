@@ -5,9 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/)
 [![Frontend: no build step](https://img.shields.io/badge/frontend-no%20build%20step-success.svg)](#)
-<!-- CI badge: uncomment after your first push
-[![CI](https://github.com/<you>/<repo>/actions/workflows/ci.yml/badge.svg)](https://github.com/<you>/<repo>/actions/workflows/ci.yml)
--->
+[![CI](https://github.com/zzy1501/transformer-viz/actions/workflows/ci.yml/badge.svg)](https://github.com/zzy1501/transformer-viz/actions/workflows/ci.yml)
 
 A self-hosted observatory for the internals of a transformer: type a prompt, then look at
 every attention head, every logit, every layer — and **compare several models on the same
