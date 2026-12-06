@@ -1,0 +1,39 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.python-version
+
+# --- 本地运行时产物 ---
+.server.log
+.server.err
+.srv.out
+.srv.err
+.bat.log
+.bat.err
+*.tmp
+
+# --- 截图 / 临时图片（保留 docs/ 下的正式图）---
+.shot*.png
+.check.png
+.crop.png
+
+# --- 模型权重缓存（体积巨大，绝不入库）---
+models/
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.gguf
+.cache/
+huggingface/
+
+# --- 编辑器 / 系统 ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

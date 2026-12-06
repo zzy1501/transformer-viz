@@ -1,0 +1,5 @@
+# 只给"跑真模型"用。mock 模式零依赖，不需要装任何东西。
+torch>=2.2
+transformer-lens>=2.0
+transformers>=4.45
+einops>=0.7

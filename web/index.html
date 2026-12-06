@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transformer 内部观测台</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+
+<header>
+  <h1>Transformer 内部观测台</h1>
+  <div class="badge" id="badge">连接中…</div>
+</header>
+
+<section class="bar">
+  <input id="prompt" value="The capital of France is" spellcheck="false" autocomplete="off">
+  <select id="model-select" class="sel" title="当前细节视图使用的模型"></select>
+  <button id="trace" class="primary">Trace</button>
+  <button id="gen" class="ghost" title="按当前分布采样一个 token 并接到句尾">Generate ▸</button>
+</section>
+
+<section id="tokens" class="tokens"></section>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="detail">细节</button>
+  <button class="tab" data-tab="compare">流程对比</button>
+  <span class="hint" id="tab-hint">流程图里点任意一层，可下钻到该层的注意力细节</span>
+</nav>
+
+<!-- ============================ 细节视图 ============================ -->
+<main id="view-detail" class="grid">
+
+  <aside class="panel">
+    <h2>层 · 残差范数</h2>
+    <div id="layers" class="layers"></div>
+    <p class="hint">点层号切换；柱长 = 该层残差流的 L2 范数</p>
+  </aside>
+
+  <section class="panel center">
+    <div class="row">
+      <h2>注意力矩阵 <span id="lh" class="mono">L0·H0</span></h2>
+      <div id="heads" class="heads"></div>
+    </div>
+    <div class="canvas-wrap" id="wrap">
+      <canvas id="heat"></canvas>
+      <div id="tip" class="tip"></div>
+    </div>
+    <div class="legend">
+      <span>0</span><div class="ramp"></div><span id="legend-max">1</span>
+      <span class="hint">行 = query（谁在看），列 = key（被看）</span>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <h2>输出分布（下一个 token）</h2>
+    <div class="ctrl">
+      <label>Temperature <output id="t-out" class="mono">0.80</output></label>
+      <input id="temp" type="range" min="0.05" max="2" step="0.05" value="0.8">
+    </div>
+    <div class="ctrl">
+      <label>Top-k <output id="k-out" class="mono">10</output></label>
+      <input id="topk" type="range" min="1" max="20" step="1" value="10">
+    </div>
+    <div id="bars" class="bars"></div>
+
+    <h2 class="mt">Logit Lens</h2>
+    <p class="hint">每一层单独解码出的猜测，看它何时锁定答案</p>
+    <div id="lens" class="lens"></div>
+
+    <button id="ablate" class="ghost wide">消融当前头 L·H</button>
+    <div id="ablate-out" class="note"></div>
+  </aside>
+
+</main>
+
+<!-- ============================ 对比视图 ============================ -->
+<section id="view-compare" hidden>
+  <div class="cmp-bar">
+    <div id="model-picker" class="picker"></div>
+    <button id="compare" class="primary">对比这些模型</button>
+  </div>
+  <p class="hint">同一句输入喂给多个模型，并排看它们的逐层流程。最多选 4 个。</p>
+
+  <div class="schema">
+    <span class="schema-label">每个 Block 内部</span>
+    <span class="pill">LayerNorm</span><span class="ar">→</span>
+    <span class="pill hi">多头自注意力</span><span class="ar">→</span>
+    <span class="pill add">⊕ 残差</span><span class="ar">→</span>
+    <span class="pill">LayerNorm</span><span class="ar">→</span>
+    <span class="pill hi">MLP ↑4× GELU</span><span class="ar">→</span>
+    <span class="pill add">⊕ 残差</span>
+    <span class="schema-label" style="margin-left:auto">↓ 重复 N 次</span>
+  </div>
+
+  <div id="flows" class="flows"></div>
+  <div id="verdict" class="verdict"></div>
+</section>
+
+<script src="./app.js"></script>
+</body>
+</html>
