@@ -1,17 +1,146 @@
 "use strict";
 
-/* Transformer 内部观测台 —— 前端
+/* Transformer Internals Observatory — frontend
  *
- * 两个视图共用状态：
- *   细节   : 单模型 × 单层 × 单头 的注意力 + 输出分布 + logit lens
- *   流程对比: 同一输入喂多个模型，并排看逐层流程，可点层下钻回细节
+ * Two views share one state:
+ *   detail  : one model × one layer × one head — attention, output distribution, logit lens
+ *   compare : same prompt across several models, layer-by-layer, click a block to drill in
  *
- * 性能约定：
- *   - 温度 / top-k 全在前端用已有概率重算，不打服务端
- *   - 注意力矩阵按 层×头 分片拉取；流程图用 24×24 缩略图
+ * Performance rules:
+ *   - temperature / top-k are recomputed client-side from already-fetched probabilities
+ *   - attention is fetched per layer×head; the flow diagram uses 24×24 thumbnails
  */
 
 const $ = (id) => document.getElementById(id);
+
+/* ------------------------------------------------------------------ i18n */
+
+const I18N = {
+  zh: {
+    "app.title": "Transformer 内部观测台",
+    "badge.connecting": "连接中…",
+    "badge.truncated": "已截断",
+    "badge.mock": "MOCK 假数据",
+    "badge.real": "真模型",
+    "badge.models": "{n} 个模型",
+    "bar.modelTitle": "当前细节视图使用的模型",
+    "bar.genTitle": "按当前分布采样一个 token 并接到句尾",
+    "tab.detail": "细节",
+    "tab.compare": "流程对比",
+    "hint.detail": "流程图里点任意一层，可下钻到该层的注意力细节",
+    "hint.compare": "同一输入、多个模型、并排看逐层流程",
+    "panel.layers": "层 · 残差范数",
+    "hint.layers": "点层号切换；柱长 = 该层残差流的 L2 范数",
+    "panel.attn": "注意力矩阵",
+    "hint.legend": "行 = query（谁在看），列 = key（被看）",
+    "panel.out": "输出分布（下一个 token）",
+    "hint.lens": "每一层单独解码出的猜测，看它何时锁定答案",
+    "btn.ablate": "消融当前头 L·H",
+    "btn.compare": "对比这些模型",
+    "hint.comparePage": "同一句输入喂给多个模型，并排看它们的逐层流程。最多选 4 个。",
+    "schema.label": "每个 Block 内部",
+    "schema.attn": "多头自注意力",
+    "schema.resid": "⊕ 残差",
+    "schema.resid2": "⊕ 残差",
+    "schema.repeat": "↓ 重复 N 次",
+    "flow.tokens": "Tokens · {n}",
+    "flow.embedding": "token + position → d={d}",
+    "flow.unembed": "LayerNorm → Unembed",
+    "flow.logits": "→ {n} 维 logits",
+    "flow.norm": "norm {n} · 熵 {e}",
+    "flow.click": "点击看这一层的注意力细节",
+    "verdict.next": "下一 token 预测",
+    "verdict.agree": "一致",
+    "verdict.lock": "何时锁定答案（Logit Lens）",
+    "verdict.depth": "{p}% 深度",
+    "verdict.arch": "架构规模",
+    "verdict.tokens": "同一输入的分词数",
+    "msg.computing": "计算中…",
+    "msg.failed": "失败：{msg}",
+    "msg.ablateBusy": "消融中…",
+    "msg.ablateTitle": "{lh} 输出置零后",
+    "msg.kl": "KL = {kl}（{judge}）",
+    "judge.big": "影响大",
+    "judge.some": "有一定影响",
+    "judge.none": "几乎无影响",
+    "msg.changed": "预测发生改变",
+    "msg.unchanged": "预测未变",
+    "err.noServer": "服务未连接，请先启动 server/app.py",
+    "err.attn": "注意力加载失败：{msg}",
+    "err.noModels": "服务端没有可用模型",
+    "token.unit": "token",
+  },
+  en: {
+    "app.title": "Transformer Internals Observatory",
+    "badge.connecting": "connecting…",
+    "badge.truncated": "truncated",
+    "badge.mock": "MOCK data",
+    "badge.real": "real weights",
+    "badge.models": "{n} models",
+    "bar.modelTitle": "Model used by the detail view",
+    "bar.genTitle": "Sample one token from the current distribution and append it",
+    "tab.detail": "Detail",
+    "tab.compare": "Flow compare",
+    "hint.detail": "Click any block in the flow to drill into that layer",
+    "hint.compare": "One prompt, several models, layer by layer",
+    "panel.layers": "Layer · residual norm",
+    "hint.layers": "Click a layer; bar length = L2 norm of that layer's residual stream",
+    "panel.attn": "Attention matrix",
+    "hint.legend": "rows = query (who looks), cols = key (who is looked at)",
+    "panel.out": "Next-token distribution",
+    "hint.lens": "What each layer would predict on its own — watch it commit",
+    "btn.ablate": "Ablate this head (L·H)",
+    "btn.compare": "Compare these models",
+    "hint.comparePage": "Feed one prompt to several models and compare their layer-by-layer flow. Up to 4.",
+    "schema.label": "Inside one block",
+    "schema.attn": "multi-head attention",
+    "schema.resid": "⊕ residual",
+    "schema.resid2": "⊕ residual",
+    "schema.repeat": "↓ × N",
+    "flow.tokens": "Tokens · {n}",
+    "flow.embedding": "token + position → d={d}",
+    "flow.unembed": "LayerNorm → Unembed",
+    "flow.logits": "→ {n} logits",
+    "flow.norm": "norm {n} · H {e}",
+    "flow.click": "Click to inspect this layer's attention",
+    "verdict.next": "Next-token prediction",
+    "verdict.agree": "same",
+    "verdict.lock": "When it commits (logit lens)",
+    "verdict.depth": "{p}% of depth",
+    "verdict.arch": "Architecture",
+    "verdict.tokens": "Tokens for this input",
+    "msg.computing": "Computing…",
+    "msg.failed": "Failed: {msg}",
+    "msg.ablateBusy": "Ablating…",
+    "msg.ablateTitle": "{lh} output zeroed",
+    "msg.kl": "KL = {kl} ({judge})",
+    "judge.big": "large effect",
+    "judge.some": "some effect",
+    "judge.none": "negligible",
+    "msg.changed": "prediction changed",
+    "msg.unchanged": "prediction unchanged",
+    "err.noServer": "Not connected — start server/app.py first",
+    "err.attn": "Failed to load attention: {msg}",
+    "err.noModels": "The server reports no available models",
+    "token.unit": "token",
+  },
+};
+
+let LANG = (() => {
+  const saved = localStorage.getItem("tv-lang");
+  if (saved === "zh" || saved === "en") return saved;
+  return (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+})();
+
+function t(key, vars) {
+  let s = (I18N[LANG] && I18N[LANG][key]) || I18N.zh[key] || key;
+  if (vars) {
+    for (const k in vars) s = s.split("{" + k + "}").join(vars[k]);
+  }
+  return s;
+}
+
+/* ---------------------------------------------------------------- state */
 
 const S = {
   text: "",
@@ -31,7 +160,7 @@ const S = {
   cmp: null,
 };
 
-/* ---------------------------------------------------------------- 基础 */
+/* ---------------------------------------------------------------- basics */
 
 async function api(path, body) {
   const res = await fetch(path, {
@@ -54,6 +183,21 @@ function setBadge(text, cls) {
   el.className = "badge" + (cls ? " " + cls : "");
 }
 
+function updateBadge() {
+  const mock = S.mode === "mock";
+  if (S.trace) {
+    const d = S.trace;
+    const tail = d.truncated ? " · " + t("badge.truncated") : "";
+    setBadge(
+      `${d.label} · ${d.meta.n_layers}L×${d.meta.n_heads}H · ${d.tokens.length} ${t("token.unit")}${tail}`,
+      mock ? "mock" : ""
+    );
+  } else {
+    const kind = mock ? t("badge.mock") : t("badge.real");
+    setBadge(`${kind} · ${t("badge.models", { n: S.models.length })}`, mock ? "mock" : "");
+  }
+}
+
 function setBusy(on) {
   S.busy = on;
   ["trace", "gen", "ablate", "compare"].forEach((id) => {
@@ -62,7 +206,7 @@ function setBusy(on) {
   });
 }
 
-/* 0 -> 深蓝, 0.5 -> 青, 1 -> 黄 */
+/* 0 -> deep blue, 0.5 -> cyan, 1 -> yellow */
 function ramp(t) {
   t = Math.max(0, Math.min(1, t));
   const stops = [[13, 20, 32], [31, 111, 139], [76, 201, 240], [255, 209, 102]];
@@ -73,16 +217,37 @@ function ramp(t) {
   return `rgb(${Math.round(a[0] + (b[0] - a[0]) * f)},${Math.round(a[1] + (b[1] - a[1]) * f)},${Math.round(a[2] + (b[2] - a[2]) * f)})`;
 }
 
-/* ------------------------------------------------------------ 模型列表 */
+/* ------------------------------------------------------- i18n application */
+
+function applyI18n() {
+  document.documentElement.lang = LANG === "zh" ? "zh-CN" : "en";
+  document.title = t("app.title");
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    el.textContent = t(el.dataset.i18n);
+  });
+  document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+    el.title = t(el.dataset.i18nTitle);
+  });
+  $("lang").textContent = LANG === "zh" ? "EN" : "中文";
+  $("tab-hint").textContent = S.tab === "compare" ? t("hint.compare") : t("hint.detail");
+  updateBadge();
+  $("ablate-out").textContent = "";
+  if (S.cmp) {
+    renderFlows(S.cmp);
+    renderVerdict(S.cmp);
+  }
+}
+
+/* ------------------------------------------------------------ model list */
 
 async function loadModels() {
   const res = await fetch("/api/models");
   const d = await res.json();
   S.models = d.models || [];
   S.mode = d.mode || "mock";
-  if (!S.models.length) throw new Error("服务端没有可用模型");
+  if (!S.models.length) throw new Error(t("err.noModels"));
 
-  // 默认选层数最多的（信息量最大）
+  // default to the deepest model (most informative)
   S.model = S.models[S.models.length - 1].name;
 
   const sel = $("model-select");
@@ -120,19 +285,19 @@ function renderPicker() {
   });
 }
 
-/* ------------------------------------------------------ 细节：token/层/头 */
+/* ---------------------------------------------------- detail: tokens/layers */
 
 function renderTokens() {
   const el = $("tokens");
   el.innerHTML = "";
-  S.trace.tokens.forEach((t, i) => {
+  S.trace.tokens.forEach((tok, i) => {
     const d = document.createElement("div");
     d.className = "token";
     d.dataset.i = i;
 
     const txt = document.createElement("span");
     txt.className = "txt";
-    txt.textContent = t.replace(/\n/g, "\\n").replace(/\t/g, "\\t");
+    txt.textContent = tok.replace(/\n/g, "\\n").replace(/\t/g, "\\t");
 
     const idx = document.createElement("span");
     idx.className = "idx";
@@ -209,7 +374,7 @@ function updateLH() {
   $("lh").textContent = `L${S.layer}·H${S.head}`;
 }
 
-/* ---------------------------------------------------------- 注意力矩阵 */
+/* --------------------------------------------------------- attention grid */
 
 async function loadAttn() {
   if (!S.trace) return;
@@ -221,7 +386,7 @@ async function loadAttn() {
     S.hover = null;
     drawHeat();
   } catch (e) {
-    setBadge("注意力加载失败：" + e.message, "err");
+    setBadge(t("err.attn", { msg: e.message }), "err");
   }
 }
 
@@ -277,7 +442,7 @@ function drawHeat() {
   }
 }
 
-/* -------------------------------------------------------------- 输出分布 */
+/* ------------------------------------------------------ output distribution */
 
 function adjusted() {
   const lt = S.trace.logits_top;
@@ -351,7 +516,7 @@ function renderLens() {
   });
 }
 
-/* -------------------------------------------------------------- 细节主流程 */
+/* ------------------------------------------------------------- detail main */
 
 async function runTrace(text, model) {
   if (S.busy || !text.trim()) return;
@@ -366,12 +531,7 @@ async function runTrace(text, model) {
     S.layer = Math.min(S.layer, d.meta.n_layers - 1);
     S.head = Math.min(S.head, d.meta.n_heads - 1);
 
-    setBadge(
-      `${d.label} · ${d.meta.n_layers}L×${d.meta.n_heads}H · ${d.tokens.length} token` +
-        (d.truncated ? " · 已截断" : ""),
-      S.mode === "mock" ? "mock" : ""
-    );
-
+    updateBadge();
     renderTokens();
     renderLayers();
     renderHeads();
@@ -380,13 +540,13 @@ async function runTrace(text, model) {
     updateLH();
     await loadAttn();
   } catch (e) {
-    setBadge("失败：" + e.message, "err");
+    setBadge(t("msg.failed", { msg: e.message }), "err");
   } finally {
     setBusy(false);
   }
 }
 
-/* ---------------------------------------------------------------- 对比 */
+/* ---------------------------------------------------------------- compare */
 
 function lockIn(lens) {
   if (!lens || !lens.length) return 0;
@@ -448,8 +608,8 @@ function buildFlow(r) {
   head.append(nm, dm);
   el.append(head);
 
-  el.append(mkNode("io", `Tokens · ${r.trace.tokens.length}`, r.trace.tokens.slice(0, 5).join("") || "—"));
-  el.append(mkNode("io", "Embedding", `token + position → d=${r.meta.d_model}`));
+  el.append(mkNode("io", t("flow.tokens", { n: r.trace.tokens.length }), r.trace.tokens.slice(0, 5).join("") || "—"));
+  el.append(mkNode("io", "Embedding", t("flow.embedding", { d: r.meta.d_model })));
 
   const lens = r.trace.logit_lens || [];
   const norms = r.trace.resid_norm || [];
@@ -472,7 +632,7 @@ function buildFlow(r) {
 
     const t2 = document.createElement("div");
     t2.className = "t2";
-    t2.textContent = `norm ${L.resid_norm.toFixed(1)} · 熵 ${L.entropy.toFixed(2)}`;
+    t2.textContent = t("flow.norm", { n: L.resid_norm.toFixed(1), e: L.entropy.toFixed(2) });
 
     const bar = document.createElement("div");
     bar.className = "bar-mini";
@@ -482,12 +642,13 @@ function buildFlow(r) {
 
     meta.append(t1, t2, bar);
     n.append(cvs, meta);
-    n.title = "点击看这一层的注意力细节";
+    n.title = t("flow.click");
     n.onclick = () => drillDown(r.model, i);
     el.append(n);
   });
 
-  el.append(mkNode("io", "LayerNorm → Unembed", `→ ${Number(r.meta.d_vocab).toLocaleString()} 维 logits`));
+  el.append(mkNode("io", t("flow.unembed"),
+    t("flow.logits", { n: Number(r.meta.d_vocab).toLocaleString() })));
 
   const top = r.trace.logits_top;
   el.append(mkNode("term", `"${top.tokens[0]}"`, `p = ${(top.probs[0] * 100).toFixed(1)}%`));
@@ -508,34 +669,37 @@ function renderVerdict(d) {
   if (!d.results.length) return;
 
   const tops = d.results.map((r) => r.trace.logits_top.tokens[0]);
-  const same = tops.every((t) => t === tops[0]);
+  const same = tops.every((x) => x === tops[0]);
 
   const items = [
     {
-      k: "下一 token 预测",
+      k: t("verdict.next"),
       html: same
-        ? `<span class="ok">一致</span> → "${esc(tops[0])}"`
-        : tops.map((t, i) => `${esc(d.results[i].label)}: <span class="no">"${esc(t)}"</span>`).join("<br>"),
+        ? `<span class="ok">${esc(t("verdict.agree"))}</span> → "${esc(tops[0])}"`
+        : tops.map((x, i) => `${esc(d.results[i].label)}: <span class="no">"${esc(x)}"</span>`).join("<br>"),
     },
     {
-      k: "何时锁定答案（Logit Lens）",
+      k: t("verdict.lock"),
       html: d.results
         .map((r) => {
           const li = lockIn(r.trace.logit_lens);
           const n = r.trace.logit_lens.length;
-          return `${esc(r.label)}: L${li}/${n} <span class="em">${Math.round((li / n) * 100)}% 深度</span>`;
+          const depth = t("verdict.depth", { p: Math.round((li / n) * 100) });
+          return `${esc(r.label)}: L${li}/${n} <span class="em">${depth}</span>`;
         })
         .join("<br>"),
     },
     {
-      k: "架构规模",
+      k: t("verdict.arch"),
       html: d.results
         .map((r) => `${esc(r.label)}: ${r.meta.n_layers}L × ${r.meta.n_heads}H · d=${r.meta.d_model}`)
         .join("<br>"),
     },
     {
-      k: "同一输入的分词数",
-      html: d.results.map((r) => `${esc(r.label)}: ${r.trace.tokens.length} token`).join("<br>"),
+      k: t("verdict.tokens"),
+      html: d.results
+        .map((r) => `${esc(r.label)}: ${r.trace.tokens.length} ${t("token.unit")}`)
+        .join("<br>"),
     },
   ];
 
@@ -554,19 +718,19 @@ function renderVerdict(d) {
 
 async function runCompare() {
   if (S.busy) return;
-  // 以输入框当前内容为准：用户可能改了 prompt 但还没按 Trace
+  // Always use what is in the input box: the user may have edited it without pressing Trace
   const text = $("prompt").value;
   if (!text.trim()) return;
   setBusy(true);
-  $("flows").innerHTML = '<div class="empty">计算中…</div>';
+  $("flows").innerHTML = `<div class="empty">${esc(t("msg.computing"))}</div>`;
   try {
     const d = await api("/api/compare", { text, models: S.cmpModels });
     S.cmp = d;
-    S.text = text; // 保持后续下钻、生成与对比用的是同一段文本
+    S.text = text; // keep drill-down, generate and compare on the same text
     renderFlows(d);
     renderVerdict(d);
   } catch (e) {
-    $("flows").innerHTML = `<div class="empty">失败：${esc(e.message)}</div>`;
+    $("flows").innerHTML = `<div class="empty">${esc(t("msg.failed", { msg: e.message }))}</div>`;
     $("verdict").innerHTML = "";
   } finally {
     setBusy(false);
@@ -582,26 +746,22 @@ function drillDown(model, layer) {
   runTrace(S.text || $("prompt").value, model);
 }
 
-/* ---------------------------------------------------------------- 视图切换 */
+/* ------------------------------------------------------------ view switch */
 
 function switchTab(name) {
   S.tab = name;
-  document.querySelectorAll(".tab").forEach((t) => {
-    t.classList.toggle("active", t.dataset.tab === name);
+  document.querySelectorAll(".tab").forEach((el) => {
+    el.classList.toggle("active", el.dataset.tab === name);
   });
   $("view-detail").hidden = name !== "detail";
   $("view-compare").hidden = name !== "compare";
-  $("tab-hint").textContent =
-    name === "detail"
-      ? "流程图里点任意一层，可下钻到该层的注意力细节"
-      : "同一输入、多个模型、并排看逐层流程";
+  $("tab-hint").textContent = name === "detail" ? t("hint.detail") : t("hint.compare");
   if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
-  // 输入变了但对比结果还是旧的，必须重算
   const stale = !S.cmp || S.cmp.text !== ($("prompt").value || S.text);
   if (name === "compare" && stale) runCompare();
 }
 
-/* ---------------------------------------------------------------- 事件 */
+/* ---------------------------------------------------------------- events */
 
 $("trace").onclick = () => runTrace($("prompt").value, S.model);
 
@@ -647,29 +807,35 @@ $("topk").oninput = (e) => {
 $("ablate").onclick = async () => {
   if (!S.trace) return;
   const out = $("ablate-out");
-  out.textContent = "消融中…";
+  out.textContent = t("msg.ablateBusy");
   try {
     const d = await api("/api/ablate", {
       text: S.text, model: S.model, layer: S.layer, head: S.head,
     });
     const b = d.before[0], a = d.after[0];
-    const judge = d.kl > 0.5 ? "影响大" : d.kl > 0.1 ? "有一定影响" : "几乎无影响";
+    const judge = d.kl > 0.5 ? t("judge.big") : d.kl > 0.1 ? t("judge.some") : t("judge.none");
     out.textContent =
-      `L${d.layer}·H${d.head} 输出置零后\n` +
-      `KL = ${d.kl.toFixed(4)}（${judge}）\n` +
+      t("msg.ablateTitle", { lh: `L${d.layer}·H${d.head}` }) + "\n" +
+      t("msg.kl", { kl: d.kl.toFixed(4), judge }) + "\n" +
       `top1 ${JSON.stringify(b.token)} ${(b.prob * 100).toFixed(1)}% → ` +
       `${JSON.stringify(a.token)} ${(a.prob * 100).toFixed(1)}%\n` +
-      (d.changed ? "预测发生改变" : "预测未变");
+      t(d.changed ? "msg.changed" : "msg.unchanged");
   } catch (e) {
-    out.textContent = "失败：" + e.message;
+    out.textContent = t("msg.failed", { msg: e.message });
   }
 };
 
 $("compare").onclick = runCompare;
 
-document.querySelectorAll(".tab").forEach((t) => {
-  t.onclick = () => switchTab(t.dataset.tab);
+document.querySelectorAll(".tab").forEach((el) => {
+  el.onclick = () => switchTab(el.dataset.tab);
 });
+
+$("lang").onclick = () => {
+  LANG = LANG === "zh" ? "en" : "zh";
+  localStorage.setItem("tv-lang", LANG);
+  applyI18n();
+};
 
 const wrap = $("wrap");
 $("heat").addEventListener("mousemove", (e) => {
@@ -710,16 +876,25 @@ $("heat").addEventListener("mouseleave", () => {
   drawHeat();
 });
 
-/* ---------------------------------------------------------------- 启动 */
+/* ------------------------------------------------------------------ boot */
 
 (async function init() {
   const params = new URLSearchParams(location.search);
+
+  // ?lang=en / ?lang=zh overrides the browser language (and is remembered)
+  const qlang = params.get("lang");
+  if (qlang === "en" || qlang === "zh") {
+    LANG = qlang;
+    localStorage.setItem("tv-lang", LANG);
+  }
+  applyI18n();
+
   const q = params.get("q");
   if (q) $("prompt").value = q;
 
   try {
     await loadModels();
-    // 允许 ?models=mock-tiny,mock 指定对比对象，方便分享某个对比结论
+    // ?models=mock-tiny,mock pins the comparison set, so a finding can be shared as a link
     const want = (params.get("models") || "").split(",").map((s) => s.trim()).filter(Boolean);
     const valid = want.filter((n) => S.models.some((m) => m.name === n));
     if (valid.length) S.cmpModels = valid.slice(0, 4);
@@ -728,12 +903,9 @@ $("heat").addEventListener("mouseleave", () => {
       $("model-select").value = S.model;
     }
     renderPicker();
-    setBadge(
-      `${S.mode === "mock" ? "MOCK 假数据" : "真模型"} · ${S.models.length} 个模型`,
-      S.mode === "mock" ? "mock" : ""
-    );
+    updateBadge();
   } catch (e) {
-    setBadge("服务未连接，请先启动 server/app.py", "err");
+    setBadge(t("err.noServer"), "err");
     return;
   }
   await runTrace($("prompt").value, S.model);

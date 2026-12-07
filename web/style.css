@@ -39,6 +39,13 @@ header {
 .badge.mock { color: var(--accent2); border-color: #3a3320; }
 .badge.err { color: var(--danger); border-color: #3a2028; }
 
+.topright { display: flex; align-items: center; gap: 10px; }
+.lang {
+  padding: 3px 11px; border-radius: 999px; font: 11px var(--mono);
+  border: 1px solid var(--line); background: transparent; color: var(--dim);
+}
+.lang:hover { border-color: var(--accent); color: var(--accent); }
+
 .bar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
 
 #prompt {

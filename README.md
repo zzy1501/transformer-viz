@@ -63,6 +63,8 @@ attention heatmap". It is the two things existing explainers do not do:
 - an automatic verdict: do the models agree, at what relative depth did each commit to its answer,
   how do the architectures and tokenizations differ
 
+**Bilingual UI** — English and 中文, toggled in the header or via `?lang=en` / `?lang=zh`.
+
 ---
 
 ## Quick start (zero dependencies)
@@ -106,10 +108,10 @@ python server/app.py [options]
 Environment variables (`TV_MOCK`, `TV_PORT`, `TV_MODELS`, `TV_DEVICE`, `TV_MAX_TOKENS`)
 work too and take precedence when both are set through a launcher.
 
-Deep links: `#detail` / `#compare`, optionally with a prompt and a model list.
+Deep links: `#detail` / `#compare`, optionally with a prompt, a model list and a language.
 
 ```text
-http://127.0.0.1:8420/?q=The%20capital%20of%20France%20is&models=mock-small,mock#compare
+http://127.0.0.1:8420/?q=The%20opposite%20of%20hot%20is&lang=en&models=gpt2,gpt2-medium#compare
 ```
 
 ## API
@@ -163,7 +165,6 @@ scripts/           smoke_test.py — boots the server, hits every endpoint
 2. **Direct logit attribution** — decompose the final logit per head and per layer.
 3. **Head classification** — label previous-token / induction heads from the existing `head_stats`.
 4. **Smarter cross-model alignment** — align by computation rather than by relative depth.
-5. **English UI locale** — the interface is currently Chinese; a `lang` toggle is welcome.
 
 ## Limitations
 

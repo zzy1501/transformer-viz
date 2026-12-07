@@ -58,6 +58,8 @@
 - **点任意一层**即可下钻到该模型该层的注意力细节
 - 自动结论：预测是否一致、各自在多少**相对深度**锁定答案、架构与分词差异
 
+**中英双语界面** —— 标题栏一键切换，也可用 `?lang=en` / `?lang=zh` 直接指定。
+
 ---
 
 ## 快速开始（零依赖）
@@ -100,10 +102,10 @@ python server/app.py [options]
 
 环境变量（`TV_MOCK` / `TV_PORT` / `TV_MODELS` / `TV_DEVICE` / `TV_MAX_TOKENS`）同样生效。
 
-深度链接：`#detail` / `#compare`，可附带输入与模型列表。
+深度链接：`#detail` / `#compare`，可附带输入、模型列表和界面语言。
 
 ```text
-http://127.0.0.1:8420/?q=The%20capital%20of%20France%20is&models=mock-small,mock#compare
+http://127.0.0.1:8420/?q=The%20opposite%20of%20hot%20is&lang=zh&models=gpt2,gpt2-medium#compare
 ```
 
 ## 接口
@@ -154,7 +156,6 @@ scripts/           smoke_test.py——起服务、打全部接口、断言不变
 2. **Direct Logit Attribution** —— 把最终 logit 分解到每个头、每层。
 3. **注意力头自动分类** —— 用已有 `head_stats` 标记 previous-token / induction head。
 4. **更合理的跨模型对齐** —— 目前按相对深度对齐，应当按计算对应关系对齐。
-5. **英文界面** —— 当前 UI 为中文，欢迎加 `lang` 切换。
 
 ## 已知限制
 
