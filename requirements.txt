@@ -1,5 +1,11 @@
-# 只给"跑真模型"用。mock 模式零依赖，不需要装任何东西。
+# Only needed for real models. Mock mode (`python server/app.py --mock`)
+# has zero dependencies — it runs on a bare Python 3.9+ install.
+#
+# Pinned on purpose:
+#   * transformer-lens 4.x removed HookedTransformer (replaced by TransformerBridge),
+#     which breaks server/model.py. Stay on the 3.x line until the bridge API is adopted.
+#   * transformers 5.x is not supported by transformer-lens 3.x.
 torch>=2.2
-transformer-lens>=2.0
-transformers>=4.45
+transformer-lens>=3.0,<4
+transformers>=4.36,<5
 einops>=0.7
