@@ -18,7 +18,13 @@
 
 ![流程对比](docs/preview-compare.png)
 
-> 截图为 mock 模式（确定性假数据），保证克隆下来即可运行。接真模型后数值即变成 GPT-2 的真实激活。
+> **截图是真实 GPT-2 激活，不是假数据。** 输入：`The opposite of hot is`。
+>
+> **细节视图** —— 注意力大量集中在 BOS token 上；Logit Lens 从 `not` 漂移到
+> `now → sometimes → cooler → cold`，在第 10 层锁定答案。
+>
+> **对比视图** —— `gpt2`（12 层，对 `" cold"` 置信度 10.0%）vs `gpt2-medium`（24 层，68.7%）。
+> 预测一致，但置信度与"锁定深度"差别很大：小模型用掉 83% 的深度，中模型只用了 58%。
 
 ---
 

@@ -21,8 +21,14 @@ attention heatmap". It is the two things existing explainers do not do:
 
 ![Flow comparison](docs/preview-compare.png)
 
-> Screenshots use mock data (deterministic fake numbers) so the repo stays clone-and-run.
-> With real weights the numbers become actual GPT-2 activations.
+> **These are real GPT-2 activations, not mock data.** Prompt: `The opposite of hot is`.
+>
+> **Detail view** — attention piles onto the BOS token, and the logit lens drifts
+> `not → now → sometimes → cooler → cold` before committing at layer 10.
+>
+> **Comparison view** — `gpt2` (12L, 10.0% on `" cold"`) vs `gpt2-medium` (24L, 68.7%).
+> Same prediction, very different confidence and depth: the verdict panel reports that
+> the small model commits at 83% of its depth, the medium one at 58%.
 
 ---
 
